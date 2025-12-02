@@ -1,17 +1,26 @@
-# Coffee Chat Planning API
+# Coffee Chat Planning Agent for AgentText
 
-A FastAPI application that processes chat messages to extract meeting details using OpenAI and automatically sends Google Calendar invites from the user's own Google account.
+An AgentText-compatible agent that analyzes iMessage conversations to automatically schedule coffee chats and send Google Calendar invites.
 
 ## Features
 
-- Accepts a list of chat messages via POST request
-- Uses OpenAI GPT-4 to extract:
+- **Conversation Analysis**: Uses OpenAI GPT-4.1 Nano to extract meeting details from natural conversations
+- **Smart Extraction**: Automatically identifies:
   - Attendee names
   - Date and time
   - Location (physical or virtual)
   - Email addresses
-- Automatically creates and sends Google Calendar invites to all attendees
-- Calendar invites are sent from the user's own Google account (not a service account)
+- **Calendar Integration**: Creates Google Calendar events from the user's own calendar
+- **AgentText Compatible**: Follows the AgentText API specification for seamless integration
+
+## How It Works
+
+1. User mentions the agent in an iMessage conversation: `@CoffeeChatAgent 5`
+2. Agent receives the last 5 messages from AgentText
+3. OpenAI analyzes the conversation to extract meeting details
+4. Agent creates a Google Calendar event using the user's account
+5. Calendar invites are automatically sent to all attendees
+6. User receives a confirmation message with event details
 
 ## Setup
 
@@ -23,105 +32,247 @@ pip install -r requirements.txt
 
 ### 2. Configure Environment Variables
 
-Copy the example environment file and fill in your credentials:
+Create a `.env` file:
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` with your actual values:
-- `OPENAI_API_KEY`: Your OpenAI API key from https://platform.openai.com/api-keys
-- `GOOGLE_CLIENT_ID`: (Optional) Your Google OAuth client ID - only needed if you want to support refresh tokens
-- `GOOGLE_CLIENT_SECRET`: (Optional) Your Google OAuth client secret - only needed if you want to support refresh tokens
+Edit `.env` with your credentials:
 
-### 3. Set Up Google OAuth2
+```env
+# Required: OpenAI API key
+OPENAI_API_KEY=your_openai_api_key_here
 
-#### Option A: For Testing (Quick Start)
+# Optional: For token refresh support
+GOOGLE_CLIENT_ID=your_google_client_id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your_google_client_secret
 
-Use the included helper script to get your access token:
+# Optional: Default timezone for calendar events
+DEFAULT_TIMEZONE=America/New_York
+```
+
+### 3. Get Your OpenAI API Key
+
+1. Go to https://platform.openai.com/api-keys
+2. Create a new API key
+3. Add it to your `.env` file
+
+### 4. Run the Application
+
+**Quick Start (Port 6767):**
+```bash
+python run.py
+```
+
+**Or manually with uvicorn:**
+```bash
+uvicorn main:app --host 0.0.0.0 --port 6767 --reload
+```
+
+The API will be available at `http://localhost:6767`
+
+For production deployment on a different port, use:
+
+```bash
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+## AgentText Integration
+
+### Required Integration
+
+This agent requires the **Google Calendar** integration to be configured in AgentText.
+
+- **Integration Name**: `google_calendar`
+- **Type**: OAuth2 Access Token
+- **Scope**: `https://www.googleapis.com/auth/calendar`
+
+### Registering Your Agent in AgentText
+
+1. Open AgentText Developer Console
+2. Create a new agent with these details:
+   - **Name**: Coffee Chat Agent
+   - **Endpoint**: `https://your-domain.com/agent`
+   - **Required Integrations**: `google_calendar`
+   - **Description**: "Analyzes conversations to schedule coffee chats and send calendar invites"
+
+3. Users will need to configure their Google Calendar integration in AgentText
+
+## API Specification
+
+### Endpoint
+
+```
+POST /agent
+```
+
+### Request Format (AgentText Standard)
+
+```json
+{
+  "messages": [
+    {
+      "text": "Want to grab coffee tomorrow at 2pm?",
+      "isFromMe": false,
+      "sender": "Alice",
+      "date": "2024-01-15T10:00:00Z"
+    },
+    {
+      "text": "Sure! Let's meet at Blue Bottle. I'll invite bob@example.com",
+      "isFromMe": true,
+      "sender": "You",
+      "date": "2024-01-15T10:05:00Z"
+    }
+  ],
+  "count": 2,
+  "integrations": {
+    "google_calendar": "ya29.a0ARrdaM..."
+  }
+}
+```
+
+### Response Format (AgentText Standard)
+
+```json
+{
+  "message": "✅ Coffee chat scheduled!\n\n📅 When: 2024-01-16T14:00:00\n📍 Where: Blue Bottle\n👥 With: Alice\n\nCalendar invites sent to: bob@example.com\n🔗 https://calendar.google.com/..."
+}
+```
+
+## Usage Examples
+
+### Example 1: Scheduling a Coffee Chat
+
+**Conversation in iMessage:**
+```
+Alice: Hey! Want to grab coffee next Tuesday at 2pm?
+You: Sure! How about Blue Bottle on Market St?
+Alice: Perfect! Can you invite john@example.com and sarah@example.com?
+You: @CoffeeChatAgent 3
+```
+
+**Agent Response:**
+```
+✅ Coffee chat scheduled!
+
+📅 When: 2025-12-03T14:00:00
+📍 Where: Blue Bottle on Market St
+👥 With: Alice
+
+Calendar invites sent to: john@example.com, sarah@example.com
+🔗 https://calendar.google.com/calendar/event?eid=...
+```
+
+### Example 2: No Email Addresses Found
+
+**User:** `@CoffeeChatAgent 5`
+
+**Agent Response:**
+```
+I couldn't find any email addresses in the conversation. Please make sure to mention the attendees' emails.
+```
+
+### Example 3: No Context Provided
+
+**User:** `@CoffeeChatAgent`
+
+**Agent Response:**
+```
+Please mention me with some context messages! For example: '@CoffeeChatAgent 5' to include the last 5 messages.
+```
+
+## Testing
+
+### Testing with curl
+
+```bash
+curl -X POST "http://localhost:6767/agent" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "messages": [
+      {
+        "text": "Want to grab coffee tomorrow at 2pm at Starbucks?",
+        "isFromMe": false,
+        "sender": "Alice",
+        "date": "2024-01-15T10:00:00Z"
+      },
+      {
+        "text": "Sure! I will invite bob@example.com",
+        "isFromMe": true,
+        "sender": "You",
+        "date": "2024-01-15T10:05:00Z"
+      }
+    ],
+    "count": 2,
+    "integrations": {
+      "google_calendar": "ya29.a0ARrdaM..."
+    }
+  }'
+```
+
+### Getting a Test Google Access Token
+
+Use the helper script to get a token for testing:
 
 ```bash
 python get_google_token.py
 ```
 
-This will:
-1. Open a browser for you to authorize the app
-2. Print your access token to use in API requests
-3. Optionally save the refresh token for long-term use
+Or use the OAuth 2.0 Playground:
+1. Go to https://developers.google.com/oauthplayground/
+2. Select "Google Calendar API v3"
+3. Authorize and get your access token
 
-#### Option B: For Production (Full OAuth Flow)
+## Deployment
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Create a new project or select an existing one
-3. Enable the Google Calendar API:
-   - Go to "APIs & Services" > "Library"
-   - Search for "Google Calendar API"
-   - Click "Enable"
-4. Create OAuth 2.0 credentials:
-   - Go to "APIs & Services" > "Credentials"
-   - Click "Create Credentials" > "OAuth client ID"
-   - Choose "Web application" or "Desktop app"
-   - Add authorized redirect URIs (e.g., `http://localhost:8080`)
-   - Save the Client ID and Client Secret to your `.env` file
-5. Implement OAuth flow in your frontend to get user access tokens
+### Deploy to Railway, Render, or Heroku
 
-### 4. Run the Application
+1. Push your code to GitHub
+2. Connect your repository to your hosting platform
+3. Set environment variables:
+   - `OPENAI_API_KEY`
+   - `GOOGLE_CLIENT_ID` (optional)
+   - `GOOGLE_CLIENT_SECRET` (optional)
+   - `DEFAULT_TIMEZONE` (optional)
+4. Deploy!
+
+### Using ngrok for Local Testing
 
 ```bash
-uvicorn main:app --reload
+# Install ngrok
+brew install ngrok
+
+# Start your API
+python run.py
+
+# In another terminal, expose it
+ngrok http 6767
 ```
 
-The API will be available at `http://localhost:8000`
+Use the ngrok URL as your agent endpoint in AgentText.
 
-## API Usage
+## API Endpoints
 
-### Process Coffee Chat
+### `POST /agent`
+Main AgentText endpoint for processing coffee chat requests.
 
-**Endpoint:** `POST /process-chat`
-
-**Request Body:**
-```json
-{
-  "messages": [
-    "Hey! Want to grab coffee next Tuesday at 2pm?",
-    "Sure! How about meeting at Blue Bottle on Market St?",
-    "Perfect! I'll invite john@example.com and sarah@example.com too"
-  ],
-  "message_count": 3,
-  "google_access_token": "ya29.a0ARrdaM...",
-  "google_refresh_token": "1//0g...",
-  "timezone": "America/New_York"
-}
-```
-
-**Parameters:**
-- `messages`: List of chat messages to process
-- `message_count`: Number of messages (must match the length of messages array)
-- `google_access_token`: The user's Google OAuth access token (required)
-- `google_refresh_token`: The user's Google OAuth refresh token (optional)
-- `timezone`: Timezone for the calendar event (optional, defaults to "America/New_York")
+### `GET /`
+Returns agent information and metadata.
 
 **Response:**
 ```json
 {
-  "status": "success",
-  "meeting_details": {
-    "attendees": ["John", "Sarah"],
-    "date_time": "2025-12-03T14:00:00",
-    "location": "Blue Bottle on Market St",
-    "emails": ["john@example.com", "sarah@example.com"]
-  },
-  "calendar_invites_sent": {
-    "event_id": "abc123...",
-    "event_link": "https://calendar.google.com/...",
-    "invites_sent_to": ["john@example.com", "sarah@example.com"]
-  }
+  "name": "Coffee Chat Planning Agent",
+  "description": "An AgentText agent that analyzes conversations to schedule coffee chats and send Google Calendar invites",
+  "version": "1.0.0",
+  "required_integrations": ["google_calendar"],
+  "endpoint": "/agent"
 }
 ```
 
-### Health Check
-
-**Endpoint:** `GET /health`
+### `GET /health`
+Health check endpoint.
 
 **Response:**
 ```json
@@ -130,68 +281,105 @@ The API will be available at `http://localhost:8000`
 }
 ```
 
-## Getting Your Google Access Token
+## Configuration
 
-### Quick Method (For Testing)
+### Environment Variables
 
-Use the included helper script:
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `OPENAI_API_KEY` | Yes | - | Your OpenAI API key |
+| `GOOGLE_CLIENT_ID` | No | - | Google OAuth client ID (for refresh tokens) |
+| `GOOGLE_CLIENT_SECRET` | No | - | Google OAuth client secret (for refresh tokens) |
+| `DEFAULT_TIMEZONE` | No | `America/New_York` | Default timezone for calendar events |
 
-```bash
-python get_google_token.py
+### OpenAI Model
+
+The agent uses `gpt-4.1-nano` for maximum cost efficiency and speed. You can change this in [main.py](main.py:149):
+
+```python
+model="gpt-4.1-nano",  # Change to "gpt-4o-mini" or "gpt-4o" for better accuracy
 ```
 
-Follow the prompts to authenticate and get your token.
+## Security Considerations
 
-### Manual Method
+- ✅ **HTTPS Required**: Always use HTTPS in production
+- ✅ **Token Security**: Access tokens are never logged or stored
+- ✅ **Short-lived Tokens**: Google access tokens expire after ~1 hour
+- ✅ **No Data Storage**: Agent doesn't store any conversation data
+- ⚠️ **Rate Limiting**: Consider adding rate limiting for production
+- ⚠️ **Input Validation**: All inputs are validated before processing
 
-You can also get a temporary access token using OAuth 2.0 Playground:
+## Troubleshooting
 
-1. Go to https://developers.google.com/oauthplayground/
-2. Click the gear icon (Settings) in the top right
-3. Check "Use your own OAuth credentials"
-4. Enter your Client ID and Client Secret
-5. In Step 1, select "Google Calendar API v3" and the scope: `https://www.googleapis.com/auth/calendar`
-6. Click "Authorize APIs"
-7. Sign in with your Google account
-8. In Step 2, click "Exchange authorization code for tokens"
-9. Copy the "Access token" value
+### Agent Not Responding
 
-Note: Access tokens expire after 1 hour. For production use, implement proper OAuth flow with refresh tokens.
+**Issue**: AgentText shows no response from agent
 
-## Testing with curl
+**Solutions**:
+- Check that your API is publicly accessible (use ngrok for local testing)
+- Verify the endpoint URL is correct (`/agent`)
+- Check server logs for errors
+- Test the endpoint directly with curl
 
-```bash
-curl -X POST "http://localhost:8000/process-chat" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "messages": [
-      "Hey! Want to grab coffee next Tuesday at 2pm?",
-      "Sure! How about meeting at Blue Bottle on Market St?",
-      "Perfect! I will invite john@example.com and sarah@example.com"
-    ],
-    "message_count": 3,
-    "google_access_token": "ya29.a0ARrdaM...",
-    "timezone": "America/Los_Angeles"
-  }'
-```
+### "Please configure the Google Calendar integration"
 
-## Notes
+**Issue**: Agent asks for Google Calendar integration
 
-- The API uses GPT-4o-mini for cost efficiency. You can change the model in [main.py](main.py:67)
-- Calendar events are created with 1 hour duration by default
-- Calendar invites are sent from the user's Google account (the one that authorized the access token)
-- Access tokens expire after ~1 hour. For production, implement token refresh logic
-- The user must grant calendar access when authorizing
+**Solutions**:
+- Make sure you've configured the `google_calendar` integration in AgentText
+- Verify the user has authorized Google Calendar access
+- Check that the access token is being sent in the request
+
+### "I couldn't find any email addresses"
+
+**Issue**: Agent can't find emails in the conversation
+
+**Solutions**:
+- Make sure email addresses are explicitly mentioned in the messages
+- Include more context messages (e.g., `@CoffeeChatAgent 10` instead of `@CoffeeChatAgent 3`)
+- Verify the conversation actually contains email addresses
+
+### OpenAI API Errors
+
+**Issue**: Errors related to OpenAI API
+
+**Solutions**:
+- Verify your `OPENAI_API_KEY` is set correctly
+- Check you have sufficient OpenAI API credits
+- Review OpenAI API status page for outages
+
+### Calendar Event Not Created
+
+**Issue**: Agent responds but no calendar event appears
+
+**Solutions**:
+- Verify the Google access token is valid (tokens expire after ~1 hour)
+- Check that the user has granted calendar access permissions
+- Review server logs for Google Calendar API errors
 
 ## Interactive API Documentation
 
 Once the server is running, visit:
-- Swagger UI: `http://localhost:8000/docs`
-- ReDoc: `http://localhost:8000/redoc`
+- **Swagger UI**: `http://localhost:6767/docs`
+- **ReDoc**: `http://localhost:6767/redoc`
 
-## Security Considerations
+## License
 
-- Never commit `.env` files or access tokens to version control
-- Access tokens should be transmitted securely (HTTPS in production)
-- Consider implementing rate limiting for production use
-- Store refresh tokens securely (encrypted database, not in code)
+MIT
+
+## Support
+
+For issues or questions:
+1. Check the [Troubleshooting](#troubleshooting) section
+2. Review server logs for errors
+3. Test with the `/health` endpoint to verify the service is running
+4. Create an issue on GitHub
+
+## Future Enhancements
+
+Potential features for future versions:
+- Support for recurring coffee chats
+- Custom meeting duration
+- Integration with other calendar services (Outlook, Apple Calendar)
+- Meeting location suggestions based on attendee locations
+- Automatic follow-up reminders
